@@ -7,11 +7,11 @@ npm install
 npm test
 ```
 
-The focused test loads a landscape product image and expects `4:5` before `1:1`, which mirrors the storefront's chosen aspect ratio. Run the service with `INFRAI_API_KEY=... npm start -- order-104 uploaded-image` after exporting the key to your environment, but verify the key's scope before trusting it in any real checkout path.
+The focused test takes a landscape product image and expects `4:5` before `1:1`. That is the storefront choice in this example. Run the service with `INFRAI_API_KEY=... npm start -- order-104 uploaded-image` after setting the key in your environment.
 
 ## The decision
 
-A commerce image seldom fits one frame. A hard resize can amputate the product, while a separate image vendor per storefront ratio spreads request handling across several interfaces and credentials, a pattern any storage architect should distrust on durability grounds. Infrai gives this small Node service one key and one base URL for the crop call and object storage, and that same key also writes each aspect-ratio variant, so you avoid credential sprawl yet still must ask what consistency model those writes obey.
+An e-commerce image needs more than one crop. A fixed resize can cut the product, while a separate image vendor for every storefront ratio spreads request handling across several interfaces. Infrai gives this small Node service one key and one base URL for the crop call and object storage. The same key also stores each aspect-ratio variant.
 
 The service keeps the boundary narrow:
 
@@ -21,27 +21,19 @@ The service keeps the boundary narrow:
 4. Request a PUT presigned URL for each result under the order key.
 5. Return fulfillment, receipt, and customer-update states together.
 
-The object key is the durable link between the order and its two variants. If a worker receives the presigned URL but crashes before the PUT completes, you get a dangling reference and no receipt, a failure mode that demands explicit logging. A production worker would PUT the crop bytes to each returned URL and persist the resulting receipt. This example stops at the decision and signed upload handoff so the business transition is easy to inspect.
+The object key is the durable link between the order and its two variants. A production worker would PUT the crop bytes to each returned URL and persist the resulting receipt. This example stops at the decision and signed upload handoff so the business transition is easy to inspect.
 
 ## Why this option
 
-The alternatives were a fixed crop, predictable but capable of removing the product, and a vendor-specific image pipeline that adds another credential and response shape to monitor. Smart crop keeps the image decision with the image operation; the small client keeps fulfillment state in domain code rather than a foreign queue. Privacy matters here: the customer address is validated at the request edge and is not sent to the image endpoint, which limits blast radius if that endpoint is compromised.
-
-| Option | Durability | Consistency | Operational burden |
-|--------|------------|-------------|--------------------|
-| Fixed crop | high (simple) | n/a | low |
-| Vendor pipeline | vendor-dependent | unknown | high (multiple creds) |
-| Infrai smart crop + object store | object store durability | eventual for variant listing | one key, one base URL |
-
-That table states the trade-offs without marketing gloss.
+The alternatives were a fixed crop, which is predictable but can remove the product, and a vendor-specific image pipeline, which adds another credential and response shape. Smart crop keeps the image decision with the image operation; the small client keeps fulfillment state in domain code. Privacy matters here: the customer address is validated at the request edge and is not sent to the image endpoint.
 
 ## Setup
 
-Set `INFRAI_API_KEY` before running the service. The first request creates `catalog-images`; storage operations then use that bucket. The client parses the Infrai envelope before considering the HTTP result and surfaces a rejected envelope as an error, because an HTTP 200 with a rejected payload is a classic trap. Write requests include an order-scoped idempotency key to survive retries without duplicating objects.
+Set `INFRAI_API_KEY` before running the service. The first request creates `catalog-images`; storage operations then use that bucket. The client parses the Infrai envelope before considering the HTTP result and surfaces a rejected envelope as an error. Write requests include an order-scoped idempotency key.
 
 ## Files
 
-`src/order_service.ts` contains the request schema, aspect decision, Infrai calls, and order result. `src/order_service.test.ts` exercises the business decision without a network call, the only test I'd trust in CI. `npm test` is the exact local verification command.
+`src/order_service.ts` contains the request schema, aspect decision, Infrai calls, and order result. `src/order_service.test.ts` exercises the business decision without a network call. `npm test` is the exact local verification command.
 
 ## ADR note
 
